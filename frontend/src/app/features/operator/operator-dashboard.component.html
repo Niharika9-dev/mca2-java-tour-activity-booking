@@ -1,0 +1,267 @@
+<section class="container">
+  <div class="page-header">
+    <div>
+      <h1>Operator Dashboard</h1>
+      <p class="text-muted">Manage your tours, slots and dynamic pricing.</p>
+    </div>
+    <button type="button" class="btn btn-highlight" (click)="openCreate()">+ Create Tour</button>
+  </div>
+
+  <!-- ───────── KPI strip ───────── -->
+  <div class="grid grid-4 kpis" *ngIf="kpis$ | async as k">
+    <div class="card kpi">
+      <span class="kpi__icon" aria-hidden="true">🗺️</span>
+      <span class="kpi__label">Active Tours</span>
+      <span class="kpi__value">{{ k.activeTours }}</span>
+      <span class="kpi__sub" *ngIf="k.pendingTours">{{ k.pendingTours }} awaiting approval</span>
+    </div>
+    <div class="card kpi">
+      <span class="kpi__icon" aria-hidden="true">📅</span>
+      <span class="kpi__label">Upcoming Slots</span>
+      <span class="kpi__value">{{ k.upcomingSlots }}</span>
+      <span class="kpi__sub">Open, full & rescheduled</span>
+    </div>
+    <div class="card kpi">
+      <span class="kpi__icon" aria-hidden="true">👥</span>
+      <span class="kpi__label">Confirmed Travelers</span>
+      <span class="kpi__value">{{ k.confirmedTravelers }}</span>
+      <span class="kpi__sub">On upcoming trips</span>
+    </div>
+    <div class="card kpi kpi--revenue">
+      <span class="kpi__icon" aria-hidden="true">₹</span>
+      <span class="kpi__label">Revenue</span>
+      <span class="kpi__value">{{ k.revenueInr | inr }}</span>
+      <span class="kpi__sub">Confirmed + completed</span>
+    </div>
+  </div>
+
+  <!-- ───────── Tours ───────── -->
+  <h2 class="section-title">My Tours</h2>
+
+  <ng-container *ngIf="tours$ | async as tours; else loading">
+    <div *ngIf="!tours.length" class="card empty-state">
+      <p>You haven’t listed any tours yet.</p>
+      <button type="button" class="btn btn-accent" (click)="openCreate()">Create your first tour</button>
+    </div>
+
+    <div class="tour-list">
+      <article *ngFor="let r of tours; trackBy: trackTour" class="card tour-row"
+               [class.tour-row--selected]="drawerTour?.activityId === r.activity.activityId">
+        <div class="tour-row__main">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="badge badge--{{ r.activity.approvalStatus }}">{{ r.activity.approvalStatus }}</span>
+            <span class="cat-badge cat-badge--{{ r.activity.category }}">{{ categoryMeta[r.activity.category].icon }} {{ categoryMeta[r.activity.category].label }}</span>
+          </div>
+          <h3 class="card__title tour-row__title">{{ r.activity.title }}</h3>
+          <div class="card__meta">
+            <span>📍 {{ r.activity.city }}</span>
+            <span>⏱ {{ r.activity.durationHours }} hrs</span>
+            <span>Base {{ r.activity.basePriceInr | inr }}</span>
+          </div>
+          <p *ngIf="r.activity.approvalStatus === 'REJECTED' && r.moderationNote?.reason" class="alert alert-error tour-row__note">
+            <strong>Rejected:</strong> {{ r.moderationNote?.reason }} Edit the tour to re-submit.
+          </p>
+          <p *ngIf="r.activity.approvalStatus === 'PENDING'" class="text-xs text-muted tour-row__note">
+            ⏳ Awaiting admin review — slots can be added once approved.
+          </p>
+        </div>
+
+        <div class="tour-row__stats">
+          <div><span class="tour-row__num">{{ r.upcomingSlots }}</span><span class="text-xs text-muted">upcoming slots</span></div>
+          <div><span class="tour-row__num">{{ r.seatsSold }}</span><span class="text-xs text-muted">seats sold</span></div>
+        </div>
+
+        <div class="tour-row__actions">
+          <button type="button" class="btn btn-sm btn-outline" (click)="openEdit(r.activity)">✏️ Edit</button>
+          <button type="button" class="btn btn-sm btn-accent" (click)="openSlots(r.activity)"
+                  [disabled]="r.activity.approvalStatus !== 'APPROVED'">🗓 Manage Slots & Pricing</button>
+        </div>
+      </article>
+    </div>
+  </ng-container>
+
+  <ng-template #loading>
+    <div class="tour-list"><div class="skeleton" style="min-height: 120px" *ngFor="let i of [1, 2, 3]"></div></div>
+  </ng-template>
+</section>
+
+<!-- ═════════════ Create / Edit tour modal ═════════════ -->
+<div *ngIf="tourModal" class="modal-backdrop" (click)="closeTourModal()">
+  <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="tour-modal-title" (click)="$event.stopPropagation()">
+    <div class="flex justify-between items-center">
+      <h3 id="tour-modal-title">{{ tourModal.mode === 'create' ? 'Create a new tour' : 'Edit tour' }}</h3>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="Close" (click)="closeTourModal()">✕</button>
+    </div>
+    <p class="text-xs text-muted" *ngIf="tourModal.mode === 'create'">New tours are reviewed by the J11 team before going live.</p>
+    <p class="text-xs text-muted" *ngIf="tourModal.activity?.approvalStatus === 'REJECTED'">Saving will re-submit this tour for review.</p>
+
+    <form [formGroup]="tourForm" (ngSubmit)="saveTour()" novalidate>
+      <div class="form-group">
+        <label class="form-label" for="t-title">Title</label>
+        <input id="t-title" class="form-control" formControlName="title" placeholder="e.g. Sunrise Kayaking on Lake Pichola" />
+        <span class="form-error" *ngIf="fieldInvalid('title')">5–120 characters required.</span>
+      </div>
+
+      <div class="grid grid-2 form-grid">
+        <div class="form-group">
+          <label class="form-label" for="t-city">City</label>
+          <select id="t-city" class="form-control" formControlName="city">
+            <option value="" disabled>Select city</option>
+            <option *ngFor="let c of cities" [value]="c">{{ c }}</option>
+          </select>
+          <span class="form-error" *ngIf="fieldInvalid('city')">Select a city.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="t-cat">Category</label>
+          <select id="t-cat" class="form-control" formControlName="category">
+            <option *ngFor="let c of categories" [value]="c">{{ categoryMeta[c].icon }} {{ categoryMeta[c].label }}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="t-dur">Duration (hours)</label>
+          <input id="t-dur" type="number" class="form-control" formControlName="durationHours" min="0.5" max="72" step="0.5" />
+          <span class="form-error" *ngIf="fieldInvalid('durationHours')">Between 0.5 and 72 hours.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="t-price">Base price (₹ / person)</label>
+          <input id="t-price" type="number" class="form-control" formControlName="basePriceInr" min="100" step="50" />
+          <span class="form-error" *ngIf="fieldInvalid('basePriceInr')">Between ₹100 and ₹1,00,000.</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="t-meet">Meeting point</label>
+        <input id="t-meet" class="form-control" formControlName="meetingPoint" placeholder="Landmark, area, city" />
+        <span class="form-error" *ngIf="fieldInvalid('meetingPoint')">5–200 characters required.</span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="t-desc">Description</label>
+        <textarea id="t-desc" rows="4" class="form-control" formControlName="description"
+                  placeholder="What will travelers experience? Highlights, difficulty, what to bring…"></textarea>
+        <span class="text-xs text-muted counter">{{ tourForm.controls.description.value.length }} / 1000</span>
+        <span class="form-error" *ngIf="fieldInvalid('description')">30–1000 characters required.</span>
+      </div>
+
+      <div *ngIf="tourError" class="alert alert-error">{{ tourError }}</div>
+
+      <div class="modal__actions">
+        <button type="button" class="btn btn-outline" (click)="closeTourModal()" [disabled]="savingTour">Cancel</button>
+        <button type="submit" class="btn btn-primary" [disabled]="savingTour">
+          {{ savingTour ? 'Saving…' : tourModal.mode === 'create' ? 'Submit for approval' : 'Save changes' }}
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ═════════════ Slots & pricing drawer ═════════════ -->
+<div *ngIf="drawerTour as tour" class="drawer-backdrop" (click)="closeSlots()">
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" (click)="$event.stopPropagation()">
+    <header class="drawer__header">
+      <div>
+        <p class="text-xs text-muted drawer__eyebrow">Manage Slots & Dynamic Pricing</p>
+        <h3 id="drawer-title" class="drawer__title">{{ tour.title }}</h3>
+        <p class="text-xs text-muted">📍 {{ tour.city }} · Base {{ tour.basePriceInr | inr }}</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="Close" (click)="closeSlots()">✕</button>
+    </header>
+
+    <div class="drawer__body">
+      <!-- Add slot -->
+      <form class="card add-slot" [formGroup]="slotForm" (ngSubmit)="addSlot()" novalidate>
+        <h4>Add a slot</h4>
+        <div class="grid grid-3 form-grid">
+          <div class="form-group">
+            <label class="form-label" for="s-date">Date</label>
+            <input id="s-date" type="date" class="form-control" formControlName="slotDate" [min]="minSlotDate" (change)="onSlotDateChange()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="s-time">Start time</label>
+            <input id="s-time" type="time" class="form-control" formControlName="startTime" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="s-cap">Max capacity</label>
+            <input id="s-cap" type="number" class="form-control" formControlName="maxCapacity" min="1" max="200" />
+          </div>
+        </div>
+        <span class="form-error" *ngIf="slotForm.controls.maxCapacity.invalid && slotForm.controls.maxCapacity.touched">Capacity must be 1–200.</span>
+
+        <div class="form-group">
+          <span class="form-label">Pricing</span>
+          <div class="flex flex-wrap gap-2">
+            <label *ngFor="let p of presets" class="pill" [class.pill--active]="slotForm.controls.pricePreset.value === p.value">
+              <input type="radio" class="sr-only" formControlName="pricePreset" [value]="p.value" /> {{ p.label }}
+            </label>
+          </div>
+          <span class="text-xs weekend-hint" *ngIf="slotDateIsWeekend">📅 Weekend date — weekend pricing suggested.</span>
+        </div>
+
+        <div class="price-override">
+          <div class="form-group">
+            <label class="form-label" for="s-price">Effective price (₹ / person)</label>
+            <input id="s-price" type="number" class="form-control" formControlName="effectivePriceInr" min="100" step="10" (input)="onCustomPrice()" />
+            <span class="form-error" *ngIf="slotForm.controls.effectivePriceInr.invalid && slotForm.controls.effectivePriceInr.touched">Enter a price of at least ₹100.</span>
+          </div>
+          <span class="price-delta" [class.price-delta--up]="priceDeltaPct > 0" [class.price-delta--down]="priceDeltaPct < 0">
+            {{ priceDeltaPct > 0 ? '+' : '' }}{{ priceDeltaPct }}% vs base
+          </span>
+        </div>
+
+        <div *ngIf="slotError" class="alert alert-error">{{ slotError }}</div>
+        <button type="submit" class="btn btn-accent btn-block" [disabled]="addingSlot">{{ addingSlot ? 'Adding…' : '+ Add slot' }}</button>
+      </form>
+
+      <!-- Existing slots -->
+      <h4 class="slots-heading">Upcoming slots</h4>
+      <ng-container *ngIf="drawerSlots$ | async as slots">
+        <p *ngIf="!slots.length" class="text-sm text-muted empty-state">No upcoming slots. Add one above.</p>
+
+        <div *ngFor="let s of slots; trackBy: trackSlot" class="slot-row" [class.slot-row--editing]="editingSlotId === s.scheduleId">
+          <div class="slot-row__head">
+            <div>
+              <strong>{{ fmtDate(s.slotDate) }}</strong> · {{ fmtTime(s.startTime) }}
+              <span class="badge badge--{{ s.scheduleStatus }}">{{ s.scheduleStatus }}</span>
+            </div>
+            <span class="price-inr">{{ s.effectivePriceInr | inr }}</span>
+          </div>
+
+          <div class="occupancy" [attr.aria-label]="s.bookedSeats + ' of ' + s.maxCapacity + ' seats booked'">
+            <div class="occupancy__bar" [style.width.%]="occupancyPct(s)" [class.occupancy__bar--full]="occupancyPct(s) >= 100"></div>
+          </div>
+          <div class="slot-row__meta text-xs text-muted">
+            <span>{{ s.bookedSeats }} / {{ s.maxCapacity }} booked</span>
+            <span *ngIf="s.effectivePriceInr !== tour.basePriceInr" class="override-tag">Price override</span>
+          </div>
+
+          <form *ngIf="editingSlotId === s.scheduleId; else rowActions" class="slot-edit" [formGroup]="slotEditForm" (ngSubmit)="saveSlotEdit()" novalidate>
+            <div class="grid grid-2 form-grid">
+              <div class="form-group">
+                <label class="form-label" for="e-cap-{{ s.scheduleId }}">Capacity</label>
+                <input id="e-cap-{{ s.scheduleId }}" type="number" class="form-control" formControlName="maxCapacity" [min]="s.bookedSeats || 1" />
+                <span class="form-error" *ngIf="slotEditForm.controls.maxCapacity.hasError('belowBooked')">Min {{ s.bookedSeats }} (already booked).</span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="e-price-{{ s.scheduleId }}">Price (₹)</label>
+                <input id="e-price-{{ s.scheduleId }}" type="number" class="form-control" formControlName="effectivePriceInr" min="100" step="10" />
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button type="submit" class="btn btn-sm btn-primary" [disabled]="savingSlotEdit || slotEditForm.invalid">{{ savingSlotEdit ? 'Saving…' : 'Save' }}</button>
+              <button type="button" class="btn btn-sm btn-outline" (click)="cancelSlotEdit()">Cancel</button>
+            </div>
+          </form>
+
+          <ng-template #rowActions>
+            <div class="flex flex-wrap gap-2">
+              <button *ngIf="isEditable(s)" type="button" class="btn btn-sm btn-outline" (click)="startSlotEdit(s)">Edit capacity / price</button>
+              <a class="btn btn-sm btn-ghost manifest-link" [routerLink]="['/operator/schedules', s.scheduleId, 'manifest']">📋 Manifest →</a>
+            </div>
+          </ng-template>
+        </div>
+      </ng-container>
+    </div>
+  </aside>
+</div>
+
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

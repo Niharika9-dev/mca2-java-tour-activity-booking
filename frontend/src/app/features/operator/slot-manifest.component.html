@@ -1,0 +1,179 @@
+<section class="container manifest-page">
+  <a routerLink="/operator/dashboard" class="back-link text-sm no-print">← Back to dashboard</a>
+
+  <div *ngIf="loading" class="skeleton" style="min-height: 320px"></div>
+
+  <div *ngIf="!loading && !manifest" class="card empty-state">
+    <h3>Slot not found</h3>
+    <p>This slot doesn’t exist or belongs to another operator.</p>
+    <a routerLink="/operator/dashboard" class="btn btn-primary">Go to dashboard</a>
+  </div>
+
+  <ng-container *ngIf="!loading && manifest as m">
+    <!-- ───────── Header ───────── -->
+    <header class="card manifest-header">
+      <div class="manifest-header__info">
+        <p class="text-xs text-muted manifest-header__eyebrow">Participant Manifest · Slot #{{ m.schedule.scheduleId }}</p>
+        <h1 class="manifest-header__title">{{ m.activity.title }}</h1>
+        <div class="card__meta">
+          <span>🗓 {{ fmtDate(m.schedule.slotDate) }}</span>
+          <span>🕘 {{ fmtTime(m.schedule.startTime) }}</span>
+          <span>⏱ {{ m.activity.durationHours }} hrs</span>
+          <span>📍 {{ m.activity.meetingPoint }}</span>
+        </div>
+      </div>
+      <div class="manifest-header__side">
+        <span class="badge badge--{{ m.schedule.scheduleStatus }} badge--lg">{{ m.schedule.scheduleStatus }}</span>
+        <button type="button" class="btn btn-sm btn-outline no-print" (click)="print()">🖨 Print manifest</button>
+      </div>
+    </header>
+
+    <!-- ───────── Stats + status ───────── -->
+    <div class="ops-grid">
+      <div class="card stats">
+        <div class="stat"><span class="stat__value">{{ m.headcount }}</span><span class="stat__label">Headcount</span></div>
+        <div class="stat"><span class="stat__value">{{ m.rows.length }}</span><span class="stat__label">Bookings</span></div>
+        <div class="stat"><span class="stat__value">{{ m.schedule.maxCapacity - m.schedule.bookedSeats }}</span><span class="stat__label">Seats free</span></div>
+        <div class="stat"><span class="stat__value">{{ m.collectedInr | inr }}</span><span class="stat__label">Collected</span></div>
+        <div class="capacity">
+          <div class="capacity__bar"><div class="capacity__fill" [style.width.%]="occupancyPct"></div></div>
+          <span class="text-xs text-muted">{{ m.schedule.bookedSeats }} / {{ m.schedule.maxCapacity }} seats · {{ m.schedule.effectivePriceInr | inr }} per person</span>
+        </div>
+      </div>
+
+      <form class="card status-card no-print" [formGroup]="statusForm" (ngSubmit)="requestStatusChange()" novalidate>
+        <h4>Trip operational status</h4>
+        <div class="form-group">
+          <label class="form-label" for="status">Status</label>
+          <select id="status" class="form-control" formControlName="scheduleStatus">
+            <option *ngFor="let o of statusOptions" [value]="o.value" [disabled]="isOptionDisabled(o.value)">{{ o.label }}</option>
+          </select>
+          <span class="text-xs text-muted">{{ isTerminal ? 'This trip is closed — status can no longer change.' : statusHint }}</span>
+        </div>
+
+        <div *ngIf="selectedStatus === 'RESCHEDULED' && statusDirty" class="grid grid-2 reschedule">
+          <div class="form-group">
+            <label class="form-label" for="new-date">New date</label>
+            <input id="new-date" type="date" class="form-control" formControlName="newSlotDate" [min]="minDate" />
+            <span class="form-error" *ngIf="statusForm.controls.newSlotDate.invalid && statusForm.controls.newSlotDate.touched">Required.</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-time">New time</label>
+            <input id="new-time" type="time" class="form-control" formControlName="newStartTime" />
+            <span class="form-error" *ngIf="statusForm.controls.newStartTime.invalid && statusForm.controls.newStartTime.touched">Required.</span>
+          </div>
+        </div>
+
+        <div *ngIf="statusDirty" class="form-group">
+          <label class="form-label" for="note">Note to all travelers <span class="text-xs text-muted">(optional)</span></label>
+          <textarea id="note" rows="2" class="form-control" formControlName="noteToTravelers"
+                    placeholder="e.g. Heavy rain expected — new pickup point is the Tapovan office."></textarea>
+        </div>
+
+        <div *ngIf="statusError" class="alert alert-error">{{ statusError }}</div>
+        <button type="submit" class="btn btn-primary btn-block" [disabled]="!statusDirty || saving || isTerminal">
+          {{ saving ? 'Updating…' : 'Update status' }}
+        </button>
+      </form>
+    </div>
+
+    <!-- ───────── Manifest + messages ───────── -->
+    <div class="manifest-layout" [class.manifest-layout--with-panel]="selectedRow">
+      <div class="card manifest-card">
+        <div class="manifest-card__head">
+          <h3>Participants</h3>
+          <span class="text-xs text-muted" *ngIf="m.cancelledCount">{{ m.cancelledCount }} cancelled booking(s) not shown</span>
+        </div>
+
+        <div *ngIf="!m.rows.length" class="empty-state text-sm">No bookings on this slot yet.</div>
+
+        <div class="table-wrap" *ngIf="m.rows.length">
+          <table class="manifest-table">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Booking Ref</th>
+                <th scope="col">Traveler</th>
+                <th scope="col">Phone</th>
+                <th scope="col" class="num">Pax</th>
+                <th scope="col">Special Notes</th>
+                <th scope="col" class="print-only">✓</th>
+                <th scope="col" class="no-print"><span class="sr-only">Messages</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let r of m.rows; let i = index; trackBy: trackRow"
+                  [class.row--selected]="selectedRow?.booking?.bookingId === r.booking.bookingId">
+                <td class="text-muted">{{ i + 1 }}</td>
+                <td>
+                  <code class="ref">{{ r.booking.bookingRef }}</code>
+                  <span *ngIf="r.booking.bookingStatus !== 'CONFIRMED'" class="badge badge--{{ r.booking.bookingStatus }} badge--tiny">{{ r.booking.bookingStatus }}</span>
+                </td>
+                <td class="name">{{ r.travelerName }}</td>
+                <td class="phone"><a [href]="telHref(r.travelerPhone)">{{ r.travelerPhone }}</a></td>
+                <td class="num"><strong>{{ r.booking.participantCount }}</strong></td>
+                <td class="notes">{{ r.booking.specialNotes || '—' }}</td>
+                <td class="print-only checkbox-cell">☐</td>
+                <td class="no-print">
+                  <button type="button" class="btn btn-sm btn-outline msg-btn" (click)="openThread(r)"
+                          [class.msg-btn--unread]="r.lastMessageFromTraveler"
+                          [attr.aria-label]="'Messages with ' + r.travelerName">
+                    💬 {{ r.messageCount }}
+                    <span *ngIf="r.lastMessageFromTraveler" class="dot" aria-label="awaiting reply"></span>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4"><strong>Total headcount</strong></td>
+                <td class="num"><strong>{{ m.headcount }}</strong></td>
+                <td colspan="3"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="print-only text-xs text-muted printed-at">Printed {{ printedAt.toLocaleString('en-IN') }} · J11 Tour & Activity Booking Platform</p>
+      </div>
+
+      <aside *ngIf="selectedRow as r" class="card thread-panel no-print">
+        <div class="thread-panel__head">
+          <div>
+            <strong>{{ r.travelerName }}</strong>
+            <p class="text-xs text-muted">{{ r.booking.bookingRef }} · {{ r.booking.participantCount }} pax · {{ r.travelerPhone }}</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" aria-label="Close messages" (click)="selectedRow = null">✕</button>
+        </div>
+        <app-booking-chat [bookingId]="r.booking.bookingId"
+                          [counterpartName]="r.travelerName"
+                          viewerRole="OPERATOR"
+                          replyHint="Replies are visible to the traveler instantly"
+                          [readonly]="r.booking.bookingStatus === 'CANCELLED' || r.booking.bookingStatus === 'COMPLETED'"
+                          [closedReason]="r.booking.bookingStatus.toLowerCase()"></app-booking-chat>
+      </aside>
+    </div>
+  </ng-container>
+</section>
+
+<!-- ───────── Confirm terminal status ───────── -->
+<div *ngIf="confirmTerminal && manifest as m" class="modal-backdrop" (click)="onEscape()">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="term-title" (click)="$event.stopPropagation()">
+    <h3 id="term-title">Mark trip as {{ selectedStatus.toLowerCase() }}?</h3>
+    <p class="text-sm" *ngIf="selectedStatus === 'CANCELLED'">
+      All <strong>{{ m.rows.length }}</strong> active booking(s) ({{ m.headcount }} travelers) will be cancelled and notified.
+    </p>
+    <p class="text-sm" *ngIf="selectedStatus === 'COMPLETED'">
+      Confirmed bookings will be marked completed and the trip will be closed.
+    </p>
+    <div class="alert alert-info">This can’t be undone.</div>
+    <div class="modal__actions">
+      <button type="button" class="btn btn-outline" (click)="confirmTerminal = false" [disabled]="saving">Go back</button>
+      <button type="button" class="btn" [class.btn-danger]="selectedStatus === 'CANCELLED'" [class.btn-primary]="selectedStatus !== 'CANCELLED'"
+              (click)="applyStatus()" [disabled]="saving">
+        {{ saving ? 'Updating…' : 'Yes, mark ' + selectedStatus.toLowerCase() }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<div *ngIf="toast" class="toast no-print" role="status">{{ toast }}</div>

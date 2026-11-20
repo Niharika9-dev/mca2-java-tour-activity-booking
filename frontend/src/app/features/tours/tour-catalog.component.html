@@ -1,0 +1,93 @@
+<section class="hero">
+  <div class="hero__inner">
+    <h1>Discover India, one experience at a time</h1>
+    <p>Rafting in Rishikesh, sunrise at the Taj, street food in Jaipur — handpicked tours from verified local operators.</p>
+  </div>
+</section>
+
+<section class="container catalog">
+  <form class="card filter-bar" [formGroup]="filters" role="search">
+    <div class="filter-bar__row">
+      <div class="form-group filter-bar__search">
+        <label class="form-label" for="keyword">Search</label>
+        <input id="keyword" type="search" class="form-control" formControlName="keyword"
+               placeholder="Try “rafting”, “Taj”, “food walk”…" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="city">Destination</label>
+        <select id="city" class="form-control" formControlName="city">
+          <option value="">All cities</option>
+          <option *ngFor="let c of cities$ | async" [value]="c">{{ c }}</option>
+        </select>
+      </div>
+
+      <div class="form-group filter-bar__price">
+        <label class="form-label" for="maxPrice">
+          Max price <span class="price-inr price-inr--highlight">{{ filters.controls.maxPrice.value | inr }}</span>
+        </label>
+        <input id="maxPrice" type="range" min="500" [max]="priceCeiling" step="100" formControlName="maxPrice" />
+        <div class="filter-bar__range-labels text-xs text-muted">
+          <span>{{ 500 | inr }}</span><span>{{ priceCeiling | inr }}+</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-bar__pills" role="group" aria-label="Category">
+      <button *ngFor="let c of categories" type="button" class="pill"
+              [class.pill--active]="filters.controls.category.value === c.value"
+              [attr.aria-pressed]="filters.controls.category.value === c.value"
+              (click)="setCategory(c.value)">
+        <span aria-hidden="true">{{ c.icon }}</span> {{ c.label }}
+      </button>
+      <button *ngIf="hasActiveFilters" type="button" class="btn btn-sm btn-ghost filter-bar__reset" (click)="resetFilters()">
+        ✕ Clear filters
+      </button>
+    </div>
+  </form>
+
+  <ng-container *ngIf="tours$ | async as tours; else loading">
+    <p class="text-sm text-muted result-count">
+      <strong>{{ tours.length }}</strong> experience{{ tours.length === 1 ? '' : 's' }} found
+    </p>
+
+    <div class="grid grid-auto" *ngIf="tours.length; else empty">
+      <article *ngFor="let t of tours; trackBy: trackById" class="card card--hover tour-card">
+        <div class="tour-card__banner" [attr.data-category]="t.category">
+          <span class="tour-card__icon" aria-hidden="true">{{ categoryMeta[t.category].icon }}</span>
+          <span class="tour-card__city">📍 {{ t.city }}</span>
+        </div>
+
+        <div class="tour-card__body">
+          <div class="flex items-center justify-between gap-2">
+            <span class="cat-badge cat-badge--{{ t.category }}">{{ categoryMeta[t.category].label }}</span>
+            <span class="text-xs text-muted">⏱ {{ formatDuration(t.durationHours) }}</span>
+          </div>
+          <h3 class="card__title tour-card__title">{{ t.title }}</h3>
+          <p class="text-sm text-muted tour-card__desc">{{ t.description }}</p>
+        </div>
+
+        <div class="card__footer">
+          <div>
+            <span class="text-xs text-muted">From</span>
+            <div class="price-inr tour-card__price">{{ t.basePriceInr | inr }}<span class="text-xs text-muted"> / person</span></div>
+          </div>
+          <a class="btn btn-accent" [routerLink]="['/tours', t.activityId]">View Slots</a>
+        </div>
+      </article>
+    </div>
+  </ng-container>
+
+  <ng-template #loading>
+    <div class="grid grid-auto">
+      <div class="skeleton" *ngFor="let i of [1, 2, 3, 4, 5, 6]"></div>
+    </div>
+  </ng-template>
+
+  <ng-template #empty>
+    <div class="card empty-state">
+      <p>No experiences match your filters.</p>
+      <button type="button" class="btn btn-outline" (click)="resetFilters()">Reset filters</button>
+    </div>
+  </ng-template>
+</section>

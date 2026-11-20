@@ -1,0 +1,115 @@
+<section class="container">
+  <div class="page-header">
+    <div>
+      <h1>My Bookings</h1>
+      <p class="text-muted">Manage your trips and coordinate with tour operators.</p>
+    </div>
+    <a routerLink="/tours" class="btn btn-highlight">+ Book a new experience</a>
+  </div>
+
+  <ng-container *ngIf="vm$ | async as vm; else loading">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" class="tab" [class.tab--active]="tab === 'upcoming'"
+              [attr.aria-selected]="tab === 'upcoming'" (click)="tab = 'upcoming'">
+        Upcoming <span class="tab__count">{{ vm.upcoming.length }}</span>
+      </button>
+      <button type="button" role="tab" class="tab" [class.tab--active]="tab === 'past'"
+              [attr.aria-selected]="tab === 'past'" (click)="tab = 'past'">
+        Past / Cancelled <span class="tab__count">{{ vm.past.length }}</span>
+      </button>
+    </div>
+
+    <ng-container *ngIf="(tab === 'upcoming' ? vm.upcoming : vm.past) as list">
+      <div *ngIf="!list.length" class="card empty-state">
+        <p *ngIf="tab === 'upcoming'">No upcoming trips yet. Your next adventure is a click away!</p>
+        <p *ngIf="tab === 'past'">No past or cancelled bookings.</p>
+        <a *ngIf="tab === 'upcoming'" routerLink="/tours" class="btn btn-accent">Explore tours</a>
+      </div>
+
+      <div class="booking-list">
+        <article *ngFor="let b of list; trackBy: trackById" class="card booking"
+                 [class.booking--muted]="b.bookingStatus === 'CANCELLED'">
+          <div class="booking__row">
+            <div class="booking__date" [attr.aria-label]="fmtDate(b.slotDate)">
+              <span class="booking__day">{{ dayNum(b.slotDate) }}</span>
+              <span class="booking__month">{{ monthShort(b.slotDate) }}</span>
+            </div>
+
+            <div class="booking__info">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge--{{ b.bookingStatus }}">{{ b.bookingStatus }}</span>
+                <span class="cat-badge cat-badge--{{ b.category }}">{{ categoryMeta[b.category].label }}</span>
+                <span *ngIf="isUpcoming(b) && daysUntil(b.slotDate) <= 3" class="text-xs booking__soon">
+                  {{ daysUntil(b.slotDate) === 0 ? 'Today' : daysUntil(b.slotDate) === 1 ? 'Tomorrow' : 'In ' + daysUntil(b.slotDate) + ' days' }}
+                </span>
+              </div>
+              <h3 class="card__title booking__title">
+                <a [routerLink]="['/tours', b.activityId]">{{ b.activityTitle }}</a>
+              </h3>
+              <div class="card__meta">
+                <span>📍 {{ b.city }}</span>
+                <span>🗓 {{ fmtDate(b.slotDate) }}<ng-container *ngIf="b.startTime">, {{ fmtTime(b.startTime) }}</ng-container></span>
+                <span>👥 {{ b.participantCount }} {{ b.participantCount === 1 ? 'person' : 'people' }}</span>
+                <span>🏢 {{ b.operatorName }}</span>
+              </div>
+              <p *ngIf="b.meetingPoint && isUpcoming(b)" class="text-xs text-muted booking__meet">Meet at: {{ b.meetingPoint }}</p>
+              <p *ngIf="b.specialNotes" class="booking__notes text-sm">📝 {{ b.specialNotes }}</p>
+            </div>
+
+            <div class="booking__amount">
+              <span class="text-xs text-muted">Ref</span>
+              <code class="booking__ref">{{ b.bookingRef }}</code>
+              <span class="price-inr booking__total">{{ b.totalAmountInr | inr }}</span>
+            </div>
+          </div>
+
+          <div class="booking__actions">
+            <button type="button" class="btn btn-sm btn-outline" (click)="toggleChat(b.bookingId)"
+                    [attr.aria-expanded]="openChats.has(b.bookingId)">
+              💬 {{ openChats.has(b.bookingId) ? 'Hide conversation' : 'Coordinate with Operator' }}
+            </button>
+            <button *ngIf="canCancel(b)" type="button" class="btn btn-sm btn-ghost booking__cancel" (click)="askCancel(b)">
+              Cancel Booking
+            </button>
+          </div>
+
+          <app-booking-chat *ngIf="openChats.has(b.bookingId)"
+                            [bookingId]="b.bookingId"
+                            [counterpartName]="b.operatorName"
+                            [readonly]="!isUpcoming(b)"
+                            [closedReason]="b.bookingStatus.toLowerCase()"></app-booking-chat>
+        </article>
+      </div>
+    </ng-container>
+  </ng-container>
+
+  <ng-template #loading>
+    <div class="booking-list">
+      <div class="skeleton" style="min-height: 140px" *ngFor="let i of [1, 2, 3]"></div>
+    </div>
+  </ng-template>
+</section>
+
+<!-- ───────── Cancel confirmation ───────── -->
+<div *ngIf="toCancel as b" class="modal-backdrop" (click)="dismissCancel()">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-title" (click)="$event.stopPropagation()">
+    <h3 id="cancel-title">Cancel this booking?</h3>
+    <p class="text-sm">
+      <strong>{{ b.activityTitle }}</strong><br />
+      {{ fmtDate(b.slotDate) }}<ng-container *ngIf="b.startTime">, {{ fmtTime(b.startTime) }}</ng-container> ·
+      {{ b.participantCount }} participant(s) · Ref <code>{{ b.bookingRef }}</code>
+    </p>
+    <div class="alert alert-info">
+      {{ b.participantCount }} seat(s) will be released back to the operator. This action can’t be undone.
+    </div>
+    <div *ngIf="cancelError" class="alert alert-error">{{ cancelError }}</div>
+    <div class="modal__actions">
+      <button type="button" class="btn btn-outline" (click)="dismissCancel()" [disabled]="cancelling">Keep booking</button>
+      <button type="button" class="btn btn-danger" (click)="confirmCancel()" [disabled]="cancelling">
+        {{ cancelling ? 'Cancelling…' : 'Yes, cancel booking' }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

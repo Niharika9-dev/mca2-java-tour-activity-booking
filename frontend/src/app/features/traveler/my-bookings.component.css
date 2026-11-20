@@ -1,0 +1,64 @@
+.booking-list { display: flex; flex-direction: column; gap: var(--space-4); }
+
+.booking { padding: var(--space-4) var(--space-5); }
+.booking--muted { opacity: 0.8; }
+.booking--muted .booking__date { background: var(--color-bg); color: var(--color-text-muted); }
+
+.booking__row { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-4); align-items: start; }
+
+.booking__date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 68px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: #fff;
+}
+.booking__day { font-family: var(--font-heading); font-size: var(--fs-2xl); line-height: 1; }
+.booking__month { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .08em; }
+
+.booking__title { margin: var(--space-2) 0; }
+.booking__title a { color: inherit; }
+.booking__soon { color: var(--color-highlight-600); font-weight: 600; }
+.booking__meet { margin: var(--space-2) 0 0; }
+.booking__notes {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg);
+  border-left: 3px solid var(--color-highlight);
+  border-radius: var(--radius-sm);
+}
+
+.booking__amount { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.booking__ref { font-family: ui-monospace, Consolas, monospace; font-size: var(--fs-sm); color: var(--color-primary); }
+.booking__total { font-size: var(--fs-xl); margin-top: var(--space-2); }
+
+.booking__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.booking__cancel { color: var(--color-danger); margin-left: auto; }
+.booking__cancel:hover { background: var(--color-danger-50); }
+
+
+@media (max-width: 640px) {
+  .booking { padding: var(--space-4); }
+  .booking__row { grid-template-columns: auto 1fr; }
+  .booking__amount {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    text-align: left;
+  }
+  .booking__total { margin-top: 0; }
+  .booking__cancel { margin-left: 0; }
+}

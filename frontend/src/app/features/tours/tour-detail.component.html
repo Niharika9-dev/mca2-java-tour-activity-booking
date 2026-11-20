@@ -1,0 +1,223 @@
+<section class="container">
+  <a routerLink="/tours" class="back-link text-sm">← Back to all tours</a>
+
+  <div *ngIf="loading" class="detail-grid">
+    <div class="skeleton" style="min-height: 420px"></div>
+    <div class="skeleton" style="min-height: 420px"></div>
+  </div>
+
+  <div *ngIf="!loading && !detail" class="card empty-state">
+    <h3>Tour not found</h3>
+    <p>This experience may have been removed or is awaiting approval.</p>
+    <a routerLink="/tours" class="btn btn-primary">Browse tours</a>
+  </div>
+
+  <ng-container *ngIf="!loading && detail as d">
+    <header class="detail-hero card">
+      <div class="flex flex-wrap items-center gap-2 mb-4">
+        <span class="cat-badge cat-badge--{{ d.activity.category }}">
+          {{ categoryMeta[d.activity.category].icon }} {{ categoryMeta[d.activity.category].label }}
+        </span>
+        <span class="text-sm text-muted">📍 {{ d.activity.city }}</span>
+        <span class="text-sm text-muted">⏱ {{ d.activity.durationHours }} hrs</span>
+        <span class="text-sm text-muted">★ {{ d.operator.rating }} ({{ d.operator.reviewCount }} reviews)</span>
+      </div>
+      <h1>{{ d.activity.title }}</h1>
+      <p class="text-muted detail-hero__desc">{{ d.activity.description }}</p>
+    </header>
+
+    <div class="detail-grid">
+      <!-- ───────── Left: info ───────── -->
+      <div class="detail-main">
+        <section class="card">
+          <h3>Itinerary</h3>
+          <ol class="timeline">
+            <li *ngFor="let step of d.itinerary; let i = index" class="timeline__item">
+              <span class="timeline__dot">{{ i + 1 }}</span>
+              <div>
+                <h4 class="timeline__title">{{ step.title }}</h4>
+                <p class="text-sm text-muted">{{ step.detail }}</p>
+              </div>
+            </li>
+          </ol>
+
+          <h4 class="mt-4">What’s included</h4>
+          <ul class="inclusions">
+            <li *ngFor="let inc of d.inclusions">✓ {{ inc }}</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h3>Meeting point</h3>
+          <p class="meeting-point">📍 {{ d.activity.meetingPoint }}</p>
+          <a class="btn btn-sm btn-outline" [href]="mapsUrl(d.activity.meetingPoint, d.activity.city)" target="_blank" rel="noopener">
+            Open in Google Maps ↗
+          </a>
+        </section>
+
+        <section class="card operator">
+          <div class="operator__avatar">{{ d.operator.businessName.charAt(0) }}</div>
+          <div class="operator__info">
+            <h4 class="operator__name">
+              {{ d.operator.businessName }}
+              <span *ngIf="d.operator.verified" class="badge badge--APPROVED">Verified</span>
+            </h4>
+            <p class="text-sm text-muted">
+              Based in {{ d.operator.city }} · Operating since {{ d.operator.operatingSince }} ·
+              ★ {{ d.operator.rating }} from {{ d.operator.reviewCount }} reviews
+            </p>
+            <p class="text-sm text-muted">Languages: {{ d.operator.languages.join(', ') }}</p>
+            <p class="text-xs text-muted">Contact details are shared after booking. Use “Coordinate with Operator” in My Bookings.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- ───────── Right: booking panel ───────── -->
+      <aside class="booking-panel card">
+        <div class="booking-panel__price">
+          <span class="text-xs text-muted">From</span>
+          <span class="price-inr">{{ d.activity.basePriceInr | inr }}</span>
+          <span class="text-xs text-muted">/ person</span>
+        </div>
+
+        <ng-container *ngIf="dateGroups.length; else noSlots">
+          <h4>1. Choose a date</h4>
+          <div class="date-strip" role="listbox" aria-label="Available dates">
+            <button *ngFor="let g of dateGroups" type="button" class="date-chip"
+                    [class.date-chip--active]="g.date === selectedDate"
+                    [disabled]="g.seatsLeft === 0"
+                    [attr.aria-selected]="g.date === selectedDate"
+                    (click)="selectDate(g.date)">
+              <span class="date-chip__day">{{ fmtDate(g.date) }}</span>
+              <span class="date-chip__meta" *ngIf="g.seatsLeft > 0; else soldOut">{{ g.minPrice | inr }}</span>
+              <ng-template #soldOut><span class="date-chip__meta">Sold out</span></ng-template>
+            </button>
+          </div>
+
+          <ng-container *ngIf="selectedDateGroup as group">
+            <h4>2. Pick a time slot</h4>
+            <div class="slot-list">
+              <button *ngFor="let s of group.slots; trackBy: trackSchedule" type="button" class="slot"
+                      [class.slot--active]="s.scheduleId === selectedScheduleId"
+                      [class.slot--low]="isBookable(s) && seatsLeft(s) <= 3"
+                      [disabled]="!isBookable(s)"
+                      (click)="selectSlot(s)">
+                <span class="slot__time">{{ fmtTime(s.startTime) }}</span>
+                <span class="slot__seats">
+                  <ng-container *ngIf="isBookable(s); else full">{{ seatsLeft(s) }} / {{ s.maxCapacity }} seats left</ng-container>
+                  <ng-template #full><span class="badge badge--FULL">Full</span></ng-template>
+                </span>
+                <span class="slot__price price-inr">{{ s.effectivePriceInr | inr }}</span>
+              </button>
+            </div>
+          </ng-container>
+
+          <form *ngIf="selectedSlot as slot" [formGroup]="form" (ngSubmit)="submit()" novalidate class="booking-form">
+            <h4>3. Booking details</h4>
+
+            <div class="form-group">
+              <label class="form-label" for="participants">Participants</label>
+              <div class="stepper">
+                <button type="button" class="btn btn-outline btn-sm" (click)="stepParticipants(-1)"
+                        [disabled]="participantCount <= 1" aria-label="Decrease participants">−</button>
+                <input id="participants" type="number" class="form-control stepper__input" formControlName="participantCount"
+                       min="1" [max]="remainingSeats" inputmode="numeric" />
+                <button type="button" class="btn btn-outline btn-sm" (click)="stepParticipants(1)"
+                        [disabled]="participantCount >= remainingSeats" aria-label="Increase participants">+</button>
+              </div>
+              <ng-container *ngIf="form.controls.participantCount.invalid && form.controls.participantCount.touched">
+                <span class="form-error" *ngIf="form.controls.participantCount.hasError('required') || form.controls.participantCount.hasError('min')">At least 1 participant is required.</span>
+                <span class="form-error" *ngIf="form.controls.participantCount.hasError('integer')">Enter a whole number.</span>
+                <span class="form-error" *ngIf="form.controls.participantCount.hasError('exceedsSeats')">Only {{ remainingSeats }} seat(s) left for this slot.</span>
+              </ng-container>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="notes">Special notes <span class="text-muted text-xs">(optional)</span></label>
+              <textarea id="notes" rows="3" class="form-control" formControlName="specialNotes"
+                        placeholder="Dietary needs, accessibility, pickup requests…"></textarea>
+              <span class="text-xs text-muted notes-counter"
+                    [class.form-error]="form.controls.specialNotes.invalid">{{ form.controls.specialNotes.value.length }} / {{ maxNotes }}</span>
+            </div>
+
+            <div class="form-group">
+              <span class="form-label">Payment mode</span>
+              <div class="pay-modes">
+                <label *ngFor="let p of paymentModes" class="pay-mode" [class.pay-mode--active]="form.controls.paymentMode.value === p.value">
+                  <input type="radio" formControlName="paymentMode" [value]="p.value" />
+                  <span class="pay-mode__icon" aria-hidden="true">{{ p.icon }}</span>
+                  <span>
+                    <strong>{{ p.label }}</strong>
+                    <span class="text-xs text-muted pay-mode__hint">{{ p.hint }}</span>
+                  </span>
+                </label>
+              </div>
+              <span class="text-xs text-muted">Simulated payment — no real charge is made.</span>
+            </div>
+
+            <div class="summary">
+              <div class="summary__row">
+                <span>{{ slot.effectivePriceInr | inr }} × {{ form.controls.participantCount.valid ? participantCount : '—' }}</span>
+                <span>{{ totalInr | inr }}</span>
+              </div>
+              <div class="summary__row text-xs text-muted" *ngIf="isPriceSurged">
+                <span>Weekend pricing applied</span><span>+15%</span>
+              </div>
+              <div class="summary__row summary__total">
+                <span>Total</span>
+                <span class="price-inr price-inr--highlight">{{ totalInr | inr }}</span>
+              </div>
+            </div>
+
+            <div *ngIf="errorMsg" class="alert alert-error">{{ errorMsg }}</div>
+
+            <ng-container *ngIf="auth.currentUser$ | async as user; else guestCta">
+              <button *ngIf="user.role === 'TRAVELER'; else wrongRole" type="submit" class="btn btn-highlight btn-block"
+                      [disabled]="submitting || form.invalid">
+                {{ submitting ? 'Processing payment…' : 'Pay ' + (totalInr | inr) + ' & Confirm' }}
+              </button>
+              <ng-template #wrongRole>
+                <div class="alert alert-info">You’re signed in as {{ user.role }}. Switch to a Traveler account to book.</div>
+              </ng-template>
+            </ng-container>
+            <ng-template #guestCta>
+              <button type="submit" class="btn btn-primary btn-block">Login to book</button>
+            </ng-template>
+          </form>
+        </ng-container>
+
+        <ng-template #noSlots>
+          <div class="empty-state text-sm">No upcoming slots right now. Please check back soon.</div>
+        </ng-template>
+      </aside>
+    </div>
+  </ng-container>
+</section>
+
+<!-- ───────── Confirmation modal ───────── -->
+<div *ngIf="confirmation as c" class="modal-backdrop" (click)="closeConfirmation()">
+  <div class="modal confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title" (click)="$event.stopPropagation()">
+    <div class="confirm__check" aria-hidden="true">✓</div>
+    <h2 id="confirm-title" class="text-center">Booking confirmed!</h2>
+    <p class="text-center text-muted text-sm">Payment received via {{ paymentLabel(c.paymentMode) }}. A confirmation has been sent to your email.</p>
+
+    <div class="confirm__ref">
+      <span class="text-xs text-muted">Booking reference</span>
+      <strong>{{ c.booking.bookingRef }}</strong>
+      <button type="button" class="btn btn-sm btn-ghost" (click)="copyRef(c.booking.bookingRef)">{{ copied ? 'Copied ✓' : 'Copy' }}</button>
+    </div>
+
+    <dl class="confirm__details">
+      <dt>Experience</dt><dd>{{ c.booking.activityTitle }}</dd>
+      <dt>Date & time</dt><dd>{{ fmtDate(c.booking.slotDate, true) }}, {{ fmtTime(c.startTime) }}</dd>
+      <dt>Participants</dt><dd>{{ c.booking.participantCount }}</dd>
+      <dt>Status</dt><dd><span class="badge badge--{{ c.booking.bookingStatus }}">{{ c.booking.bookingStatus }}</span></dd>
+      <dt>Total paid</dt><dd class="price-inr">{{ c.booking.totalAmountInr | inr }}</dd>
+    </dl>
+
+    <div class="modal__actions">
+      <button type="button" class="btn btn-outline" (click)="closeConfirmation()">Book another slot</button>
+      <a routerLink="/my-bookings" class="btn btn-primary">View My Bookings</a>
+    </div>
+  </div>
+</div>

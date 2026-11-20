@@ -1,0 +1,119 @@
+<section class="container">
+  <div class="page-header">
+    <div>
+      <h1>Listing Moderation</h1>
+      <p class="text-muted">Review tours submitted by operators before they go live.</p>
+    </div>
+    <input type="search" class="form-control search" placeholder="Search title, city or operator…"
+           aria-label="Search listings" (input)="onSearch($any($event.target).value)" />
+  </div>
+
+  <ng-container *ngIf="vm$ | async as vm; else loading">
+    <div class="tabs" role="tablist">
+      <button *ngFor="let t of tabs" type="button" role="tab" class="tab"
+              [class.tab--active]="vm.tab === t.value" [attr.aria-selected]="vm.tab === t.value" (click)="setTab(t.value)">
+        {{ t.label }}
+        <span class="tab__count" [class.tab__count--alert]="t.value === 'PENDING' && vm.counts.PENDING > 0">{{ vm.counts[t.value] }}</span>
+      </button>
+    </div>
+
+    <div *ngIf="!vm.list.length" class="card empty-state">
+      <p *ngIf="vm.tab === 'PENDING'">🎉 All caught up — no listings waiting for review.</p>
+      <p *ngIf="vm.tab !== 'PENDING'">No listings match.</p>
+    </div>
+
+    <div class="queue">
+      <article *ngFor="let item of vm.list; trackBy: trackItem" class="card listing"
+               [class.listing--pending]="item.activity.approvalStatus === 'PENDING'">
+        <div class="listing__top">
+          <div class="listing__main">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="badge badge--{{ item.activity.approvalStatus }}">{{ item.activity.approvalStatus }}</span>
+              <span class="cat-badge cat-badge--{{ item.activity.category }}">
+                {{ categoryMeta[item.activity.category].icon }} {{ categoryMeta[item.activity.category].label }}
+              </span>
+              <span class="text-xs text-muted">ID #{{ item.activity.activityId }}</span>
+            </div>
+            <h3 class="card__title listing__title">{{ item.activity.title }}</h3>
+            <div class="card__meta">
+              <span>📍 {{ item.activity.city }}</span>
+              <span>⏱ {{ item.activity.durationHours }} hrs</span>
+              <span class="price-inr">{{ item.activity.basePriceInr | inr }} / person</span>
+            </div>
+          </div>
+
+          <div class="listing__operator" *ngIf="item.operator as op">
+            <span class="op-avatar">{{ op.businessName.charAt(0) }}</span>
+            <div>
+              <strong class="text-sm">{{ op.businessName }}</strong>
+              <span class="text-xs text-muted op-meta">★ {{ op.rating }} · {{ op.reviewCount }} reviews · since {{ op.operatingSince }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="listing__details" [class.listing__details--open]="expanded.has(item.activity.activityId)">
+          <p class="text-sm">{{ item.activity.description }}</p>
+          <p class="text-sm"><strong>Meeting point:</strong> {{ item.activity.meetingPoint }}</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm toggle" (click)="toggle(item.activity.activityId)"
+                [attr.aria-expanded]="expanded.has(item.activity.activityId)">
+          {{ expanded.has(item.activity.activityId) ? 'Show less ▲' : 'Show full listing ▼' }}
+        </button>
+
+        <div *ngIf="item.note" class="decision" [class.decision--rejected]="item.note.decision === 'REJECTED'">
+          <span class="text-xs">
+            {{ item.note.decision === 'REJECTED' ? 'Rejected' : 'Approved' }} {{ item.note.decidedAt | date: 'd MMM y, h:mm a' }}
+          </span>
+          <p *ngIf="item.note.reason" class="text-sm">“{{ item.note.reason }}”</p>
+        </div>
+
+        <div class="listing__actions">
+          <button *ngIf="item.activity.approvalStatus !== 'APPROVED'" type="button" class="btn btn-sm btn-accent"
+                  [disabled]="busyId === item.activity.activityId" (click)="approve(item)">
+            {{ busyId === item.activity.activityId ? 'Approving…' : '✓ Approve' }}
+          </button>
+          <button *ngIf="item.activity.approvalStatus !== 'REJECTED'" type="button" class="btn btn-sm btn-outline reject-btn"
+                  [disabled]="busyId === item.activity.activityId" (click)="openReject(item)">
+            {{ item.activity.approvalStatus === 'APPROVED' ? 'Revoke approval' : '✕ Reject' }}
+          </button>
+        </div>
+      </article>
+    </div>
+  </ng-container>
+
+  <ng-template #loading>
+    <div class="queue"><div class="skeleton" style="min-height: 160px" *ngFor="let i of [1, 2, 3]"></div></div>
+  </ng-template>
+</section>
+
+<!-- ───────── Reject dialog ───────── -->
+<div *ngIf="rejectTarget as item" class="modal-backdrop" (click)="closeReject()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reject-title" (click)="$event.stopPropagation()">
+    <h3 id="reject-title">{{ item.activity.approvalStatus === 'APPROVED' ? 'Revoke approval' : 'Reject listing' }}</h3>
+    <p class="text-sm text-muted">
+      <strong>{{ item.activity.title }}</strong> by {{ item.operator?.businessName ?? 'Unknown operator' }}.
+      <ng-container *ngIf="item.activity.approvalStatus === 'APPROVED'">It will be removed from the public catalog.</ng-container>
+      The operator will see your reason and can edit and re-submit.
+    </p>
+
+    <form [formGroup]="rejectForm" (ngSubmit)="confirmReject()" novalidate>
+      <div class="quick-reasons">
+        <button *ngFor="let r of quickReasons" type="button" class="pill quick-reason" (click)="useQuickReason(r)">{{ r }}</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="reason">Reason for operator</label>
+        <textarea id="reason" rows="4" class="form-control" formControlName="reason"></textarea>
+        <span class="form-error" *ngIf="rejectForm.controls.reason.invalid && rejectForm.controls.reason.touched">Please give a reason of 15–500 characters.</span>
+      </div>
+      <div *ngIf="actionError" class="alert alert-error">{{ actionError }}</div>
+      <div class="modal__actions">
+        <button type="button" class="btn btn-outline" (click)="closeReject()" [disabled]="busyId !== null">Cancel</button>
+        <button type="submit" class="btn btn-danger" [disabled]="busyId !== null">
+          {{ busyId !== null ? 'Saving…' : item.activity.approvalStatus === 'APPROVED' ? 'Revoke approval' : 'Reject listing' }}
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>
