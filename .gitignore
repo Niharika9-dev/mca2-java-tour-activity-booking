@@ -1,0 +1,14 @@
+target/
+.idea/
+*.class
+node_modules/
+dist/
+.angular/
+application-local.properties
+.env
+*.log
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
